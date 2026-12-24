@@ -1,6 +1,7 @@
 #include <atomic>
 #include <cstdio>
 #include "runtime/ee_scheduler.h"
+#include "runtime/bnb_live_options.h"
 
 #include "ps2_log.h"
 #include "ps2_runtime.h"
@@ -2099,6 +2100,16 @@ void EeScheduler::processDueDeadlines()
         {
             if (scheduled.event.type == EeEventType::VBlankStart)
             {
+                // Black & Bruised: the PC options menu holds the game at a vblank. The backlog cap below drops the
+                // time spent here. Movies keep running: their sound is on its own clock.
+                while (bnb_live::paused.load(std::memory_order_acquire) && !ps2MoviePcmActive() &&
+                       !m_stopRequested.load(std::memory_order_acquire))
+                {
+                    int steps = bnb_live::pausedSteps.load(std::memory_order_relaxed);
+                    if (steps > 0 && bnb_live::pausedSteps.compare_exchange_strong(steps, steps - 1))
+                        break;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(4));
+                }
                 // Black & Bruised: when this vblank was due (steady clock), for the game's frame limiter
                 // (ps2LastVblankSteadyNs, bnb_runtime_ext.h BNB_VBLANK_STAMP).
                 g_lastVblankSteadyNs.store(std::chrono::duration_cast<std::chrono::nanoseconds>(

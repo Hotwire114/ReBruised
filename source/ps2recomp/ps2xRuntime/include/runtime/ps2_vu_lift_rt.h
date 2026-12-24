@@ -49,7 +49,6 @@ namespace vl
     // normalizeFmacExactResult does and returns the per-lane Z/S/U/O flags (4 bits per lane, lane k at bits 4k..4k+3).
     uint32_t fmacExact(int kind, float r[4], const float a[4], const float b[4], const float acc[4], int m);
     // productStickyFlags for the lanes in m; returns the OR of their 4-bit flags.
-    uint32_t productStickyExact(const float a[4], const float b[4], const float p[4], int m);
     float eatan(float v);
     float esin(float v);
     float eexp(float v);
@@ -134,6 +133,9 @@ namespace vl
     // Slow halves of fin() (out of line, ps2_vu_lift.cpp): lanes whose fast check failed. finSlow returns the per-lane
     // flags of every dest lane (fast lanes: sign only) and fixes r's lanes; stickySlow returns the product sticky bits.
     uint32_t finSlow(int kind, __m128 *r, const __m128 *a, const __m128 *b, const __m128 *acc, int m, int fast);
+#if defined(__GNUC__) || defined(__clang__)
+    __attribute__((pure)) // no call where the status register is never read
+#endif
     uint32_t stickySlow(const __m128 *a, const __m128 *b, const __m128 *p, int m, int fast);
 
     // normalizeFmacResult + updateFmacFlags + calculateFmacProductSticky for one FMAC with DEST lanes M (SSE order).

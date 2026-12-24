@@ -241,6 +241,7 @@ namespace ps2_perf_stats
             for (int s = 0; s < seconds(); ++s)
             {
                 {
+                    std::fflush(stdout); // a killed test run keeps its numbers
                     std::unique_lock lock(g_reporterMutex);
                     g_reporterCv.wait_for(lock, std::chrono::seconds(1), [] { return g_stop.load(std::memory_order_acquire); });
                 }

@@ -1862,7 +1862,7 @@ void GS::widescreenAdjust(GSPrimitiveBatch &batch)
     }
     // Black & Bruised: PS2X_WS_MENUS=1: 2D-only pictures (menus) are widescreen too: every 640-wide target counts as
     // wide, so menu art keeps its shape (squeezed like the HUD) and full-screen backgrounds stretch to 16:9.
-    static const bool wsMenus = [] { const char *e = std::getenv("PS2X_WS_MENUS"); return e && *e == '1'; }();
+    const bool wsMenus = PS2_SWITCH("ws_menus");
     if (wsMenus && c.frame.fbw == 10u)
     {
         target.gen3d = m_wsGen;
@@ -1882,8 +1882,23 @@ void GS::widescreenAdjust(GSPrimitiveBatch &batch)
         minY = std::min(minY, v.y - ofy);
         maxY = std::max(maxY, v.y - ofy);
     }
-    if ((minX <= 0.5f && maxX >= 639.5f) || maxY - minY >= 400.0f)
+    // Not squeezed: whatever covers the full width, and tall untextured columns (the screen fill). Black & Bruised:
+    //  - a tall picture that does not span the width (the Daily Bruise page before a fight, 577x524) keeps its shape
+    //    like everything laid out on it: stretched, the portraits and text no longer sat in their frames;
+    //  - the arena's textured triangles are part of the 3D view however large they are: left alone, the big ones near
+    //    the camera did not line up with their squeezed neighbours. Full-screen flat triangles (fades) stay.
+    const bool fullWidth = minX <= 0.5f && maxX >= 639.5f;
+    const bool textured = batch.state.prim.tme;
+    const bool sprite = batch.state.prim.type == GS_PRIM_SPRITE;
+    if (sprite ? (fullWidth || (!textured && maxY - minY >= 400.0f))
+               : (!textured && (fullWidth || maxY - minY >= 400.0f)))
     {
+        static const bool artLog = std::getenv("PS2X_WS_ARTLOG") != nullptr; // test: what stays full width
+        if (artLog && m_wsGen % 120u < 2u)
+            std::fprintf(stderr, "[ws-art] gen %llu path %u prim %u tme %d fst %d abe %d %.0f..%.0f %.0f..%.0f fbp %x tbp %x psm %x tw %u th %u rgba %u,%u,%u,%u\n",
+                         static_cast<unsigned long long>(m_wsGen), gifCurrentPath(), static_cast<unsigned>(batch.state.prim.type),
+                         batch.state.prim.tme, batch.state.prim.fst, batch.state.prim.abe, minX, maxX, minY, maxY, c.frame.fbp,
+                         c.tex0.tbp0, c.tex0.psm, c.tex0.tw, c.tex0.th, batch.vertices[0].r, batch.vertices[0].g, batch.vertices[0].b, batch.vertices[0].a);
         ++m_wsStat[4];
         return;
     }

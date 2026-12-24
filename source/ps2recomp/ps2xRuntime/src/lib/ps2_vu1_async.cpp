@@ -48,8 +48,11 @@ namespace ps2_vu1_async
         };
         static_assert(sizeof(Header) == 24, "record header");
 
-        constexpr uint64_t kCapacity = 32ull << 20; // bytes; a power of two
-        constexpr uint32_t kMaxPayload = 8u << 20;   // larger packets run synchronously
+        // Bytes; a power of two. PS2X_VU1_RING_MB=<power of two> changes it (A/B).
+        uint64_t kCapacity = 32ull << 20;
+        // Larger packets run synchronously, which stops the EE until both workers are idle: a fight sends one packet of
+        // ~2.6 MB every frame, so this must stay well above that (a 2 MB limit cost 12 fps).
+        inline uint64_t maxPayload() { return kCapacity / 4u; }
 
         inline uint64_t align8(uint64_t v) { return (v + 7u) & ~7ull; }
 
@@ -66,7 +69,10 @@ namespace ps2_vu1_async
             alignas(64) std::atomic<uint64_t> tail{0}; // written by the consumer
             alignas(64) std::atomic<bool> consumerSleeping{false};
             std::atomic<bool> producerWaiting{false}; // the producer waits for room
-            std::atomic<bool> drainerWaiting{false};  // the EE thread waits for the queue to empty (sync)
+            // The EE thread waits (sync) until the consumer reaches this position; kNoDrain: nobody waits. The consumer
+            // wakes it once, there: a wake after every record cost both threads a system call each, 400,000 a second.
+            static constexpr uint64_t kNoDrain = ~0ull;
+            std::atomic<uint64_t> drainTarget{kNoDrain};
             uint64_t fullWaits = 0, records = 0, bytes = 0; // producer side
 
             uint8_t *reserve(uint32_t type, uint32_t payload, uint32_t a, uint32_t b, uint32_t c)
@@ -137,13 +143,13 @@ namespace ps2_vu1_async
                 }
                 while (t != h)
                 {
-                    drainerWaiting.store(true, std::memory_order_seq_cst);
+                    drainTarget.store(h, std::memory_order_seq_cst);
                     t = tail.load(std::memory_order_seq_cst);
                     if (t != h)
                         tail.wait(t, std::memory_order_seq_cst);
                     t = tail.load(std::memory_order_acquire);
                 }
-                drainerWaiting.store(false, std::memory_order_relaxed);
+                drainTarget.store(kNoDrain, std::memory_order_relaxed);
                 return ps2_perf_stats::nowNs() - t0;
             }
 
@@ -190,7 +196,7 @@ namespace ps2_vu1_async
                         run(hd, ring.get() + phys + sizeof(Header));
                         t += align8(sizeof(Header) + hd.bytes);
                         tail.store(t, std::memory_order_seq_cst);
-                        if (producerWaiting.load(std::memory_order_seq_cst) || drainerWaiting.load(std::memory_order_seq_cst))
+                        if (producerWaiting.load(std::memory_order_seq_cst) || t >= drainTarget.load(std::memory_order_seq_cst))
                             tail.notify_all();
                     }
                 }
@@ -320,6 +326,9 @@ namespace ps2_vu1_async
             g_syncSpin = 256;
         }
         g_s = new State();
+        if (const char *mb = std::getenv("PS2X_VU1_RING_MB"))
+            if (const uint64_t n = std::strtoull(mb, nullptr, 10); n >= 16u && n <= 256u && (n & (n - 1u)) == 0u)
+                kCapacity = n << 20;
         g_s->vu1.ring.reset(new uint8_t[kCapacity]);
         const char *splitEnv = std::getenv("PS2X_GS_SPLIT");
         g_s->split = splitEnv ? std::strcmp(splitEnv, "0") != 0 : processors >= 3u;
@@ -413,7 +422,7 @@ namespace ps2_vu1_async
 
     void gif(const uint8_t *data, uint32_t size)
     {
-        if (size > kMaxPayload)
+        if (size > maxPayload())
         {
             syncForFallback();
             g_s->hooks.gif(data, size);
@@ -424,7 +433,7 @@ namespace ps2_vu1_async
 
     void unpack(const Vif1Unpack &u, const uint8_t *source, uint32_t sourceBytes)
     {
-        if (sourceBytes > kMaxPayload)
+        if (sourceBytes > maxPayload())
         {
             syncForFallback();
             uint32_t row[4];

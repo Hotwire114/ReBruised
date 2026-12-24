@@ -289,6 +289,7 @@ void VU1NativeAccess::exportFlags(VU1Interpreter &vu)
     {
         if (vu.m_flagCount >= VU1Interpreter::kMaxFlagEntries)
             break;
+        vu.m_queuesUsed = true;
         auto &e = vu.m_flagPipeline[(vu.m_flagHead + vu.m_flagCount) % VU1Interpreter::kMaxFlagEntries];
         ++vu.m_flagCount;
         e.mac = pending[k].clip ? 0u : pending[k].value;

@@ -8,7 +8,7 @@
 Digital Fiction. It isn't an emulator: the game's own code is statically recompiled into a Windows program, with
 modern extras on top. Those extras are 60 fps, higher resolutions, widescreen, anti-aliasing and XInput controllers.
 
-> **Status: 0.5.0, playable.** Menus, IP Fight and the movies work, and a few of the Boxer's Life fights have been
+> **Status: 0.6.0, playable.** Menus, IP Fight and the movies work, and a few of the Boxer's Life fights have been
 > played through. It's still early, so expect some bugs, and please [report them](../../issues).
 
 > **No game files are included.** You need your own copy of the **PAL** release (**SLES-51620**) as an `.iso`
@@ -32,6 +32,9 @@ modern extras on top. Those extras are 60 fps, higher resolutions, widescreen, a
   <tr>
     <td><img src="media/screenshots/06-fight.jpg" alt="Fight"></td>
     <td><img src="media/screenshots/07-launcher.jpg" alt="The ReBruised launcher"></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="media/screenshots/08-pc-options.jpg" alt="The PC options menu, opened during a fight"></td>
   </tr>
 </table>
 
@@ -61,6 +64,11 @@ modern extras on top. Those extras are 60 fps, higher resolutions, widescreen, a
 
 Keep the ISO where it is: the game reads from it while you play. If you move it, select it again under GAME DISC.
 
+### Updating from an older version
+
+Close the game and the launcher, then extract the new zip over your ReBruised folder and let it replace the files. Your
+settings and memory card saves stay. The launcher then builds the game again from your disc, once.
+
 ## Controls
 
 | PS2 | Controller (Xbox layout) | Keyboard |
@@ -74,18 +82,21 @@ Keep the ISO where it is: the game reads from it while you play. If you move it,
 | Start / Select | Start / Back | Enter / Tab |
 | Move | Left stick / D-pad | W A S D |
 
-While playing: **F11** or **Alt+Enter** switches fullscreen, **F9** toggles widescreen and **F8** changes the HUD
-filter.
+While playing: **F10**, or pressing both sticks in, opens the PC options. **F11** or **Alt+Enter** switches fullscreen,
+**F9** toggles widescreen and **F8** changes the HUD filter.
 
 ## Options
 
-Set them in the launcher's **OPTIONS** page (stored in `settings.ini` next to `ReBruised.exe`):
+Set them in the launcher's **OPTIONS** page, or while playing with **F10** (or both sticks pressed in), which pauses the
+game. Changes made in the game show at once, except the frame rate, which needs a restart. Everything is stored in
+`settings.ini` next to `ReBruised.exe`:
 
 - **Frame rate:** 60 fps (the game's 60 Hz timing, like the NTSC release) or 50 fps (original PAL speed)
 - **Display:** windowed, borderless or exclusive fullscreen
 - **Resolution:** native (448 lines) up to 4K, or auto (fits your monitor)
 - **Widescreen:** 16:9 with a wider view in fights, optionally for menus too
 - **Anti-aliasing** (FXAA / SSAA), **anisotropic filtering**, **scaling** and the **HUD** filter
+- **Volume** and **button prompts**
 
 ## If something goes wrong
 
@@ -94,7 +105,9 @@ Set them in the launcher's **OPTIONS** page (stored in `settings.ini` next to `R
 - **The build stopped:** the launcher shows why. Common causes: the folder isn't writable (move ReBruised out of
   Program Files), not enough disk space, or antivirus software blocking the compiler. Some antivirus programs scan
   or quarantine a freshly compiled program; allow `BlackAndBruised.exe` if that happens.
-- **"Could not start OpenGL 3.3":** update your graphics driver. Remote Desktop sessions and the basic Microsoft
+- **"Could not start OpenGL 3.3":** on the first start this can be your antivirus. Some antivirus programs first run a
+  program they don't know in a sandbox without graphics. Close the box and wait about a minute for the game to open. If
+  it doesn't, or the message keeps coming back, update your graphics driver. Remote Desktop sessions and the basic Microsoft
   display driver aren't supported.
 
 ## Known issues

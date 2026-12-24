@@ -479,6 +479,19 @@ public:
         uint32_t qwc = 0;
         std::vector<uint8_t> chainData;
     };
+    // Finished chain buffers, kept with their capacity: a chain grows to hundreds of KB, and new memory from Windows for
+    // every transfer (grow, copy, page faults, free) cost the EE thread several percent.
+    std::vector<std::vector<uint8_t>> m_chainSpare;
+    void recycleTransfers(std::vector<PendingTransfer> &list)
+    {
+        for (PendingTransfer &p : list)
+            if (p.chainData.capacity() != 0u && m_chainSpare.size() < 16u)
+            {
+                p.chainData.clear();
+                m_chainSpare.push_back(std::move(p.chainData));
+            }
+        list.clear();
+    }
     std::vector<PendingTransfer> m_pendingGifTransfers;
     std::vector<PendingTransfer> m_pendingVif0Transfers;
     std::vector<PendingTransfer> m_pendingVif1Transfers;

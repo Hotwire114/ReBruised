@@ -8,12 +8,14 @@
 #include "runtime/gs/gs_shared_present.h"
 #include "runtime/ps2_perf_stats.h"
 #include "runtime/ps2_button_prompts.h"
+#include "runtime/bnb_live_options.h"
 
 #include <map>
 namespace ps2_stubs { uint32_t mpegPicturesServed() noexcept; } // Kernel/Stubs/MPEG.cpp
 #include <atomic>
 // Black & Bruised: the HUD filter can be switched while playing (F8, ps2_runtime.cpp): 0 soft, 1 sharp, 2 hd
 static std::atomic<int> g_hudModeLive{-1};
+int ps2HudMode() { return g_hudModeLive.load(); }
 void ps2CycleHudMode()
 {
     int m = g_hudModeLive.load();
@@ -1329,8 +1331,54 @@ struct GSHwBackend::Impl
         const char *renderer = reinterpret_cast<const char *>(g.GetString(kRenderer));
         readGraphicsSettings(renderer ? renderer : "");
         std::fprintf(stderr, "[gs-hw] render-target renderer ready, scale %.3f (%s)\n", scale, renderer ? renderer : "?");
+        rendererName = renderer ? renderer : "";
+        graphicsSerial = bnb_live::graphicsSerial.load();
         initialized = true;
         return true;
+    }
+
+    // Black & Bruised: settings changed in the PC options menu. The targets are recreated at the new scale with their
+    // pictures (the game may show one for a while without drawing it again).
+    std::string rendererName;
+    unsigned graphicsSerial = 0;
+    void applyLiveSettings()
+    {
+        const unsigned now = bnb_live::graphicsSerial.load(std::memory_order_acquire);
+        if (now == graphicsSerial)
+            return;
+        graphicsSerial = now;
+        const float before = scale;
+        readGraphicsSettings(rendererName);
+        if (scale == before)
+            return;
+        const Api &g = gl();
+        g.Disable(kScissorTest);
+        g.ColorMask(kTrue, kTrue, kTrue, kTrue);
+        for (RenderTarget &t : targets)
+        {
+            RenderTarget old = t;
+            t.depth = 0;
+            createTarget(t, old.fbp, old.fbw);
+            const GLuint color = t.color, fbo = t.fbo;
+            const uint32_t w = t.glW, h = t.glH;
+            t = old; // everything the renderer knows about the target, with the new textures
+            t.color = color, t.fbo = fbo, t.glW = w, t.glH = h, t.depth = 0;
+            if (old.depth)
+            {
+                g.DepthMask(kTrue);
+                attachDepth(t, old.zbp);
+            }
+            g.BindFramebuffer(0x8CA8 /*READ_FRAMEBUFFER*/, old.fbo);
+            g.BindFramebuffer(0x8CA9 /*DRAW_FRAMEBUFFER*/, t.fbo);
+            g.BlitFramebuffer(0, 0, static_cast<GLint>(old.glW), static_cast<GLint>(old.glH), 0, 0, static_cast<GLint>(w),
+                              static_cast<GLint>(h), kColorBufferBit, kLinear);
+            if (old.depth)
+                g.BlitFramebuffer(0, 0, static_cast<GLint>(old.glW), static_cast<GLint>(old.glH), 0, 0, static_cast<GLint>(w),
+                                  static_cast<GLint>(h), kDepthBufferBit, kNearest);
+            g.BindFramebuffer(kFramebuffer, t.fbo);
+            old.stageTex = old.stageFbo = 0; // native size: kept by t
+            destroy(old);
+        }
     }
 
     // Tekken 4 port: integrated graphics (they share the processor's memory and power): Auto stays at 1080p there
@@ -4493,6 +4541,7 @@ PresentationFrame GSHwBackend::Present(const GSPresentationRequest &request)
     if (!d.ensure())
         return frame;
     d.flushPending(Impl::WhyPresent);
+    d.applyLiveSettings();
     ++d.presentCount;
     d.dumpAfterSkip = false;
     d.frameBatch = 0;

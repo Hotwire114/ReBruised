@@ -8,7 +8,7 @@ if(NOT BNB_BATCHES)
     return()
 endif()
 
-add_executable(BlackAndBruised "${BNB_ROOT}/port/main.cpp" "${BNB_ROOT}/port/button_prompts.cpp" "${BNB_ROOT}/port/disc_setup.cpp" "${BNB_ROOT}/port/app_icon.rc" ${BNB_BATCHES})
+add_executable(BlackAndBruised "${BNB_ROOT}/port/main.cpp" "${BNB_ROOT}/port/button_prompts.cpp" "${BNB_ROOT}/port/pc_menu.cpp" "${BNB_ROOT}/port/disc_setup.cpp" "${BNB_ROOT}/port/app_icon.rc" ${BNB_BATCHES})
 # Lifted VU microprograms (tools/build_program.ps1 -> tools/vu/vu_lift.py); without them VU runs in the exact engine.
 file(GLOB BNB_VULIFT_PARTS CONFIGURE_DEPENDS "${BNB_ROOT}/build/vulift/vulift_part*.cpp")
 if(BNB_VULIFT_PARTS)

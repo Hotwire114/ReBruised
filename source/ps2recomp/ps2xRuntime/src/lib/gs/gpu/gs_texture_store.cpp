@@ -140,12 +140,22 @@ bool GSTextureStore::LoadClutCached(const GSTex0Reg &tex0, const GSTexClutReg &t
     const uint32_t srcOff = static_cast<uint32_t>(tex0.cbp) * 256u;
     if (tex0.csm == 0u && srcOff + 1024u <= m_vramSize)
     {
-        uint64_t h = 0x9E3779B97F4A7C15ull;
-        for (uint32_t o = 0; o < 1024u; o += 8u)
+        // four independent lanes: each step waits only for its own lane's multiply (this runs for every CLUT load)
+        uint64_t lane[4] = {0x9E3779B97F4A7C15ull, 0xC2B2AE3D27D4EB4Full, 0x165667B19E3779F9ull, 0x27D4EB2F165667C5ull};
+        for (uint32_t o = 0; o < 1024u; o += 32u)
         {
-            uint64_t w;
-            std::memcpy(&w, m_vram + srcOff + o, 8u);
-            h = (h ^ w) * 0xFF51AFD7ED558CCDull;
+            uint64_t w[4];
+            std::memcpy(w, m_vram + srcOff + o, 32u);
+            for (uint32_t i = 0; i < 4u; ++i)
+            {
+                lane[i] = (lane[i] ^ w[i]) * 0xFF51AFD7ED558CCDull;
+                lane[i] ^= lane[i] >> 32u;
+            }
+        }
+        uint64_t h = lane[0];
+        for (uint32_t i = 1; i < 4u; ++i)
+        {
+            h = (h ^ lane[i]) * 0xFF51AFD7ED558CCDull;
             h ^= h >> 32u;
         }
         gen = h | 1ull; // odd: never equal to a write count below (even)

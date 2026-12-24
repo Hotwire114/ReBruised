@@ -306,6 +306,9 @@ private:
     void verifyBlockStart(StepContext &context, uint32_t pc, const uint32_t *words, size_t bytes);
     void verifyBlockEnd(StepContext &context);
 
+    // Something was put in the queues below (or in the m_*LatestWrite arrays) since resetScheduler emptied them. The lifted
+    // programs never use them, and clearing 3 KB at each of thousands of runs a frame showed in the EE thread's profile.
+    bool m_queuesUsed = true;
     std::array<FlagPipelineEntry, kMaxFlagEntries> m_flagPipeline{};
     ScalarPipelineEntry m_fdiv{};
     std::array<ScalarPipelineEntry, 2> m_efu{};

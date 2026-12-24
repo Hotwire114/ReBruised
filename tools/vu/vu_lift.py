@@ -99,6 +99,11 @@ class Group:
     """One generated function: a set of entries whose reachable code overlaps."""
 
     def __init__(self, unit, code, entries, jr_targets, name):
+        # VU1 only (the EE can read VU0's status): no FSEQ / FSAND / FSOR in the whole micro memory, so nobody ever
+        # sees the status register and its sticky bits need no work (the engine's m_statusUnread).
+        self.status_unread = unit == 1 and not any(
+            not (int.from_bytes(code[i + 4:i + 8], 'little') >> 31) and
+            (int.from_bytes(code[i:i + 4], 'little') >> 25) in (0x14, 0x16, 0x17) for i in range(0, len(code) - 7, 8))
         self.unit = unit
         self.code = code
         self.mask = 0x3FFF if unit == 1 else 0xFFF
@@ -288,7 +293,7 @@ class BlockGen:
                 if f['kind'] == 'f':
                     if wm:
                         self.e(f'mac = fm{s};')
-                    if ws:
+                    if ws and not self.g.status_unread:
                         self.e(f'status = vl::statusFmac(status, fc{s}, fx{s});')
                 elif f['kind'] == 'c':
                     if wc:
@@ -297,7 +302,7 @@ class BlockGen:
                     self.e(f'status = (status & 0x03Fu) | (fk{s} & 0xFC0u);')
                 self.flags.remove(f)
             elif typ == 1:
-                self.e('q = qn; status = vl::statusDiv(status, qdi);')
+                self.e('q = qn;' if self.g.status_unread else 'q = qn; status = vl::statusDiv(status, qdi);')
                 self.fdiv = None
             else:
                 self.e(f'p = pn{k};')

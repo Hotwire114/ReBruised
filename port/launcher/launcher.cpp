@@ -245,7 +245,7 @@ std::vector<Option> g_options = {
     {"widescreen", "Aspect ratio", {{"off", "4:3"}, {"on", "16:9"}}, "off",
      "16:9 widens the view in fights and the menus; movies stay 4:3. F9 switches it while playing."},
     {"widescreen_menus", "Widescreen menus", {{"on", "On"}, {"off", "Off"}}, "on",
-     "With 16:9 on: menus fill the screen too (backgrounds stretch, text and portraits keep their shape). Off: menus stay 4:3."},
+     "With 16:9 on: menu backgrounds fill the screen too; pictures, portraits and text keep their shape. Off: menus stay 4:3."},
     {"resolution", "Resolution", {{"auto", "Auto"}, {"native", "Native 448p"}, {"720p", "720p"}, {"1080p", "1080p"}, {"1440p", "1440p"}, {"4k", "4K"}, {"lowest", "Lowest"}}, "auto",
      "Internal render resolution. Auto picks the step that fits your monitor."},
     {"antialiasing", "Anti-aliasing", {{"fxaa", "FXAA"}, {"off", "Off"}, {"ssaa2", "SSAA 2x"}, {"ssaa2+fxaa", "SSAA 2x + FXAA"}}, "fxaa",
@@ -258,6 +258,8 @@ std::vector<Option> g_options = {
      "How the health bars, stars, icons and timer are scaled up. HD keeps their edges crisp; Soft is plain bilinear; Sharp keeps the original pixels."},
     {"sound", "Sound", {{"on", "On"}, {"off", "Off"}}, "on",
      "The game's own sound driver, running on the emulated sound processor."},
+    {"volume", "Volume", {{"0", "0%"}, {"10", "10%"}, {"20", "20%"}, {"30", "30%"}, {"40", "40%"}, {"50", "50%"}, {"60", "60%"}, {"70", "70%"}, {"80", "80%"}, {"90", "90%"}, {"100", "100%"}}, "100",
+     "Everything the game plays. All options can also be changed while playing: F10, or press both sticks in."},
     {"launcher_glyphs", "Button prompts", {{"auto", "Auto"}, {"xbox", "Xbox"}, {"playstation", "PlayStation"}, {"nintendo", "Nintendo"}, {"keyboard", "Keyboard"}}, "auto",
      "Controller symbols in the launcher and in the game. Auto follows your controller; PlayStation keeps the game's own symbols."},
     {"show_fps", "FPS log", {{"off", "Off"}, {"on", "On"}}, "off",
@@ -1492,7 +1494,9 @@ int main(int argc, char **argv)
     InitWindow(1280, 720, "ReBruised - Black & Bruised");
     if (!IsWindowReady()) // no OpenGL 3.3 window (tools/patch_raylib.py retries first): say so instead of crashing later
     {
-        bnbErrorBox("ReBruised could not start OpenGL 3.3 on this PC.\n\nUpdate your graphics driver (NVIDIA, AMD or Intel) "
+        bnbErrorBox("ReBruised could not start OpenGL 3.3 on this PC.\n\nIf this is the first start, your antivirus may be checking it in a "
+                    "sandbox: close this box and wait about a minute for ReBruised to open.\n\n"
+                    "Otherwise, update your graphics driver (NVIDIA, AMD or Intel) "
                     "and start ReBruised again. Remote Desktop sessions and the basic Microsoft display driver are not supported.");
         return 1;
     }

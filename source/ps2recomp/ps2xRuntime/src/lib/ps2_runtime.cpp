@@ -21,6 +21,8 @@
 #include "runtime/ps2_perf_stats.h"
 #include "runtime/ps2_recomp_audit.h"
 #include "ps2_host_overlay.h"
+#include "runtime/bnb_live_options.h"
+#include "rlgl.h"
 #if defined(PS2X_GS_GL)
 #include "runtime/gs/gs_shared_present.h"
 #endif
@@ -1035,7 +1037,9 @@ bool PS2Runtime::initialize(const char *title)
         {
             static const char *msg =
                 "Black & Bruised could not start OpenGL 3.3 on this PC.\n\n"
-                "Update your graphics driver (NVIDIA, AMD or Intel) and start the game again. Remote Desktop sessions "
+                "If this is the first start, your antivirus may be checking the game in a sandbox: close this box and "
+                "wait about a minute for the game to open.\n\n"
+                "Otherwise, update your graphics driver (NVIDIA, AMD or Intel) and start the game again. Remote Desktop sessions "
                 "and the basic Microsoft display driver are not supported.";
             std::cerr << "[bnb] no OpenGL window: " << msg << std::endl;
 #if defined(_WIN32)
@@ -2784,6 +2788,18 @@ void PS2Runtime::run()
                 else
                     s_fullscreenMode = 1; // F11 then toggles borderless fullscreen
             }
+            // Black & Bruised: the PC options menu asks for a display mode
+            if (const int want = bnb_live::displayRequest.exchange(-1); want >= 0)
+            {
+                if (IsWindowFullscreen() || s_borderless)
+                {
+                    s_fullscreenMode = IsWindowFullscreen() ? 2 : 1;
+                    toggle();
+                }
+                s_fullscreenMode = want == 2 ? 2 : 1;
+                if (want != 0)
+                    toggle();
+            }
             // Black & Bruised: exclusive fullscreen is a top-most window; when Alt+Tab (or a click elsewhere) takes the
             // focus away it kept covering the desktop, so the game looked locked. Minimize it then; restoring it from
             // the taskbar or Alt+Tab brings fullscreen back.
@@ -2793,6 +2809,7 @@ void PS2Runtime::run()
             if (IsKeyPressed(KEY_F11) ||
                 (IsKeyPressed(KEY_ENTER) && (IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT))))
                 toggle();
+            bnb_live::displayMode.store(IsWindowFullscreen() ? 2 : s_borderless ? 1 : 0, std::memory_order_relaxed);
         }
         // F8: HUD filter hd -> soft -> sharp while playing (Black & Bruised; compare them in the same scene)
         if (IsKeyPressed(KEY_F8))
@@ -2871,6 +2888,8 @@ void PS2Runtime::run()
                 s_locDst = GetShaderLocation(s_filter, "dstSize");
                 s_locMode = GetShaderLocation(s_filter, "mode");
             }
+            if (const int live = bnb_live::windowFilter.load(std::memory_order_relaxed); live >= 0)
+                s_filterMode = live;
             SetTextureFilter(drawTex, TEXTURE_FILTER_BILINEAR);
             const bool useFilter = s_filter.id != 0u && IsShaderValid(s_filter);
             if (useFilter)
@@ -2892,6 +2911,24 @@ void PS2Runtime::run()
         if (m_debugUiInitialized && m_debugUiDrawCallback)
         {
             m_debugUiDrawCallback(*this, m_debugUiUserData);
+        }
+        // Black & Bruised test hook: BNB_SHOT_DIR=<folder> + BNB_SHOT_EVERY=<s>: the window's own picture, read before the
+        // swap (outside captures disturb OpenGL windows).
+        {
+            static const char *shotDir = std::getenv("BNB_SHOT_DIR");
+            static const double shotEvery = std::getenv("BNB_SHOT_EVERY") ? std::atof(std::getenv("BNB_SHOT_EVERY")) : 5.0;
+            static double shotNext = 0.0;
+            if (shotDir && *shotDir && GetTime() >= shotNext)
+            {
+                shotNext = GetTime() + shotEvery;
+                rlDrawRenderBatchActive();
+                const int w = GetRenderWidth(), h = GetRenderHeight();
+                Image shot{rlReadScreenPixels(w, h), w, h, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+                char name[64];
+                std::snprintf(name, sizeof name, "/%05d.png", static_cast<int>(GetTime() * 10.0));
+                ExportImage(shot, (std::string(shotDir) + name).c_str());
+                UnloadImage(shot);
+            }
         }
         const uint64_t swapStart = trace ? ps2_perf_stats::nowNs() : 0;
         EndDrawing(); // swaps and polls input too; swapNs is this entire scope, not scanout time

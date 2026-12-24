@@ -1,6 +1,7 @@
 #include "Common.h"
 #include "Pad.h"
 #include "runtime/ps2_input_latency.h"
+#include "runtime/bnb_live_options.h"
 #include "runtime/ps2_host_pad.h"
 #include "runtime/ps2_pad_bindings.h"
 
@@ -364,6 +365,9 @@ namespace ps2_stubs
                 }
             }
 
+            // Black & Bruised: the PC options menu is open; the game sees an untouched controller.
+            if (bnb_live::inputBlocked.load(std::memory_order_relaxed))
+                state = PadInputState{};
             fillPadStatus(outData, state, portState);
 
             {

@@ -448,10 +448,15 @@ void ps2_vu1_async::applyVif1Unpack(uint8_t *vu1, const Vif1Unpack &u, const uin
         }
         else
         {
+            uint32_t blockAddr = u.vuAddr, cyclePos = 0u; // = writeIndex / wl * cl, writeIndex % wl
             for (uint32_t writeIndex = 0; writeIndex < u.writes; ++writeIndex)
             {
-                const uint32_t cyclePos = writeIndex % u.wl;
-                const uint32_t destVec = (u.vuAddr + (writeIndex / u.wl) * u.cl + cyclePos) & 0x3FFu;
+                const uint32_t destVec = (blockAddr + cyclePos) & 0x3FFu;
+                if (++cyclePos == u.wl)
+                {
+                    cyclePos = 0u;
+                    blockAddr += u.cl;
+                }
                 const uint8_t *srcVec = srcBase + static_cast<size_t>(writeIndex) * srcStride;
                 if (u.components == 1)
                 {
@@ -460,10 +465,12 @@ void ps2_vu1_async::applyVif1Unpack(uint8_t *vu1, const Vif1Unpack &u, const uin
                     const uint32_t lanes[4] = {scalar, scalar, scalar, scalar};
                     std::memcpy(vu1 + destVec * 16u, lanes, 16u);
                 }
+                else if (u.components == 4)
+                    std::memcpy(vu1 + destVec * 16u, srcVec, 16u);
+                else if (u.components == 3)
+                    std::memcpy(vu1 + destVec * 16u, srcVec, 12u);
                 else
-                {
-                    std::memcpy(vu1 + destVec * 16u, srcVec, srcStride);
-                }
+                    std::memcpy(vu1 + destVec * 16u, srcVec, 8u);
             }
         }
         return;

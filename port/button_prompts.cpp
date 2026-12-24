@@ -129,7 +129,7 @@ Style currentStyle()
     return Style::Xbox;
 }
 
-void drawOverlay(PS2Runtime &, const ps2_host_overlay::Frame &f, void *)
+void drawOverlay(const ps2_host_overlay::Frame &f)
 {
     const Style st = currentStyle();
     const auto marks = bp::latest();
@@ -166,15 +166,19 @@ void drawOverlay(PS2Runtime &, const ps2_host_overlay::Frame &f, void *)
 }
 } // namespace
 
+// pc_menu.cpp, on the window thread
+void bnbDrawButtonPrompts(const ps2_host_overlay::Frame &f) { drawOverlay(f); }
+void bnbSetPromptStyle(const std::string &v)
+{
+    g_auto = v == "auto" || v.empty();
+    g_setting = v == "nintendo" ? Style::Nintendo : v == "keyboard" ? Style::Keyboard : v == "playstation" ? Style::Original : Style::Xbox;
+}
+
 // main.cpp: before the runtime opens its window
 void bnbInstallButtonPrompts()
 {
     const char *e = std::getenv("BNB_PROMPTS");
-    const std::string v = e ? e : "auto";
-    g_auto = v == "auto" || v.empty();
-    g_setting = v == "nintendo" ? Style::Nintendo : v == "keyboard" ? Style::Keyboard : v == "playstation" ? Style::Original : Style::Xbox;
-    if (!g_auto && g_setting == Style::Original && !std::getenv("BNB_PROMPT_LOG"))
-        return; // the game's own symbols: nothing to mark
+    bnbSetPromptStyle(e ? e : "auto");
     // the game's font atlases with button symbols: same cell layout, different lettering. Signature = the shape of
     // the cross cell (texels u 1..31, v 449..481; BNB_PROMPT_LOG=1 prints candidate cells and their shapes)
     std::vector<uint32_t> signatures = {0x9de5110cu /* caution / title font */, 0x37a7bd07u /* menu font */};
@@ -192,5 +196,4 @@ void bnbInstallButtonPrompts()
         };
         bp::registerAtlas(atlas);
     }
-    ps2_host_overlay::set(&drawOverlay, nullptr);
 }

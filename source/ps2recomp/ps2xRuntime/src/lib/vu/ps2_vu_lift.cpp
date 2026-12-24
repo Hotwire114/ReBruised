@@ -32,7 +32,63 @@ namespace vl
 {
     // normalizeFmacExactResult on the exact value for every lane in m; the engine's formulas in double (MSVC's long
     // double is double; the same SSE2 operations under the same rounding mode).
+    //
+    // Only the sign and the place of the exact value against 0, FLT_MIN and FLT_MAX matter. Rounding keeps order, so the
+    // SSE2 double gives the same answer as the 80-bit value unless it lies next to a limit; only those go to fmacExact80.
+    uint32_t fmacExact80(int kind, float r[4], const float a[4], const float b[4], const float acc[4], int m);
+
     uint32_t fmacExact(int kind, float r[4], const float a[4], const float b[4], const float acc[4], int m)
+    {
+        constexpr double kMin = FLT_MIN, kMax = FLT_MAX, kNear = 1.0 / (1ull << 40);
+        uint32_t lf = 0;
+        for (int k = 0; k < 4; ++k)
+        {
+            if (!(m & (1 << k)))
+                continue;
+            const double va = a[k], vb = b[k], vc = acc[k];
+            double v = 0.0;
+            switch (kind)
+            {
+            case kAdd: v = va + vb; break;
+            case kSub: v = va - vb; break;
+            case kMul: v = va * vb; break;
+            case kMadd: v = vc + va * vb; break;
+            case kMsub: v = vc - va * vb; break;
+            case kOpmsub: v = k == 3 ? 0.0 : vc - va * vb; break;
+            case kOpmula: v = k == 3 ? 0.0 : va * vb; break;
+            default: break;
+            }
+            uint64_t bits;
+            std::memcpy(&bits, &v, 8);
+            const uint32_t sign = static_cast<uint32_t>(bits >> 32) & 0x80000000u;
+            const double magnitude = std::fabs(v);
+            uint32_t flags = sign ? 0x2u : 0u;
+            if (magnitude == 0.0)
+            {
+                flags |= 0x1u;
+                r[k] = bitsf(sign);
+            }
+            else if (magnitude < kMin * (1.0 - kNear))
+            {
+                flags |= 0x5u;
+                r[k] = bitsf(sign);
+            }
+            else if (magnitude > kMax * (1.0 + kNear))
+            {
+                flags |= 0x8u;
+                r[k] = bitsf(sign | 0x7F7FFFFFu);
+            }
+            else if (!(magnitude > kMin * (1.0 + kNear) && magnitude < kMax * (1.0 - kNear)))
+            {
+                lf |= fmacExact80(kind, r, a, b, acc, 1 << k);
+                continue;
+            }
+            lf |= flags << (4 * k);
+        }
+        return lf;
+    }
+
+    VL_NOINLINE uint32_t fmacExact80(int kind, float r[4], const float a[4], const float b[4], const float acc[4], int m)
     {
         uint32_t lf = 0;
         for (int k = 0; k < 4; ++k)
@@ -78,55 +134,97 @@ namespace vl
         return lf;
     }
 
-    uint32_t productStickyExact(const float a[4], const float b[4], const float p[4], int m)
+    namespace
     {
-        uint32_t extra = 0;
-        for (int k = 0; k < 4; ++k)
+        // four exact-enough values as 2 x 2 doubles, and what is asked of them per lane
+        struct Wide
         {
-            if (!(m & (1 << k)))
-                continue;
-            // VU1Interpreter::productStickyFlags (the rounded product's exponent was not 2..0xFD)
-            const uint32_t aBits = fbits(a[k]), bBits = fbits(b[k]);
-            (void)p;
-            if ((aBits & 0x7FFFFFFFu) == 0u || (bBits & 0x7FFFFFFFu) == 0u)
-            {
-                extra |= ((aBits ^ bBits) & 0x80000000u) != 0u ? 0x3u : 0x1u;
-                continue;
-            }
-            const double exact = static_cast<double>(a[k]) * static_cast<double>(b[k]);
-            const double magnitude = std::fabs(exact);
-            uint32_t flags = std::signbit(exact) ? 0x2u : 0u;
-            if (magnitude == 0.0)
-                flags |= 0x1u;
-            else if (magnitude > static_cast<double>(FLT_MAX))
-                flags |= 0x8u;
-            else if (magnitude < static_cast<double>(FLT_MIN))
-                flags |= 0x5u;
-            extra |= flags & 0xFu;
+            __m128d lo, hi;
+        };
+        VL_INLINE Wide widen(__m128 v) { return {_mm_cvtps_pd(v), _mm_cvtps_pd(_mm_movehl_ps(v, v))}; }
+        VL_INLINE __m128 narrowMask(__m128d lo, __m128d hi) // the upper halves: signs, or compare results
+        {
+            return _mm_shuffle_ps(_mm_castpd_ps(lo), _mm_castpd_ps(hi), _MM_SHUFFLE(3, 1, 3, 1));
         }
-        return extra;
+        VL_INLINE __m128 lanesOf(int m)
+        {
+            const __m128i bit = _mm_setr_epi32(1, 2, 4, 8);
+            return _mm_castsi128_ps(_mm_cmpeq_epi32(_mm_and_si128(_mm_set1_epi32(m), bit), bit));
+        }
+        constexpr uint16_t kSpread4[16] = {0x0000, 0x0001, 0x0010, 0x0011, 0x0100, 0x0101, 0x0110, 0x0111,
+                                           0x1000, 0x1001, 0x1010, 0x1011, 0x1100, 0x1101, 0x1110, 0x1111};
     }
 
     VL_NOINLINE uint32_t finSlow(int kind, __m128 *r, const __m128 *a, const __m128 *b, const __m128 *acc, int m, int fast)
     {
-        alignas(16) float rr[4], aa[4], bb[4], cc[4];
-        _mm_store_ps(rr, *r);
-        _mm_store_ps(aa, *a);
-        _mm_store_ps(bb, *b);
-        _mm_store_ps(cc, *acc);
-        const int s = _mm_movemask_ps(*r) & fast & m;
-        uint32_t lf = ((s & 1) ? 0x2u : 0u) | ((s & 2) ? 0x20u : 0u) | ((s & 4) ? 0x200u : 0u) | ((s & 8) ? 0x2000u : 0u);
-        lf |= fmacExact(kind, rr, aa, bb, cc, m & ~fast);
-        *r = _mm_load_ps(rr);
+        const int todo = m & ~fast;
+        if (kind == kOpmsub || kind == kOpmula)
+        {
+            alignas(16) float rr[4], aa[4], bb[4], cc[4];
+            _mm_store_ps(rr, *r);
+            _mm_store_ps(aa, *a);
+            _mm_store_ps(bb, *b);
+            _mm_store_ps(cc, *acc);
+            uint32_t lf = kSpread4[_mm_movemask_ps(*r) & fast & m] * 2u;
+            lf |= fmacExact(kind, rr, aa, bb, cc, todo);
+            *r = _mm_load_ps(rr);
+            return lf;
+        }
+        // fmacExact for all lanes at once (same operations, same limits)
+        const Wide va = widen(*a), vb = widen(*b), vc = widen(*acc);
+        Wide v;
+        switch (kind)
+        {
+        case kAdd: v = {_mm_add_pd(va.lo, vb.lo), _mm_add_pd(va.hi, vb.hi)}; break;
+        case kSub: v = {_mm_sub_pd(va.lo, vb.lo), _mm_sub_pd(va.hi, vb.hi)}; break;
+        case kMul: v = {_mm_mul_pd(va.lo, vb.lo), _mm_mul_pd(va.hi, vb.hi)}; break;
+        case kMadd: v = {_mm_add_pd(vc.lo, _mm_mul_pd(va.lo, vb.lo)), _mm_add_pd(vc.hi, _mm_mul_pd(va.hi, vb.hi))}; break;
+        default: v = {_mm_sub_pd(vc.lo, _mm_mul_pd(va.lo, vb.lo)), _mm_sub_pd(vc.hi, _mm_mul_pd(va.hi, vb.hi))}; break;
+        }
+        constexpr double kNear = 1.0 / (1ull << 40);
+        const __m128d signBit = _mm_set1_pd(-0.0), zero = _mm_setzero_pd();
+        const __m128d alo = _mm_andnot_pd(signBit, v.lo), ahi = _mm_andnot_pd(signBit, v.hi);
+        const auto below = [&](double limit) { const __m128d l = _mm_set1_pd(limit); return narrowMask(_mm_cmplt_pd(alo, l), _mm_cmplt_pd(ahi, l)); };
+        const auto above = [&](double limit) { const __m128d l = _mm_set1_pd(limit); return narrowMask(_mm_cmpgt_pd(alo, l), _mm_cmpgt_pd(ahi, l)); };
+        const __m128 isZero = narrowMask(_mm_cmpeq_pd(alo, zero), _mm_cmpeq_pd(ahi, zero));
+        const __m128 small = below(static_cast<double>(FLT_MIN) * (1.0 - kNear)); // zero too
+        const __m128 big = above(static_cast<double>(FLT_MAX) * (1.0 + kNear));
+        const __m128 normal = _mm_and_ps(above(static_cast<double>(FLT_MIN) * (1.0 + kNear)), below(static_cast<double>(FLT_MAX) * (1.0 - kNear)));
+        const __m128 signs = _mm_and_ps(narrowMask(v.lo, v.hi), _mm_set1_ps(-0.0f));
+        const int near80 = todo & ~_mm_movemask_ps(_mm_or_ps(_mm_or_ps(small, big), normal));
+        const int done = todo & ~near80;
+        const int z = _mm_movemask_ps(isZero) & done, u = _mm_movemask_ps(small) & done & ~z, o = _mm_movemask_ps(big) & done;
+        const int s = (_mm_movemask_ps(signs) & done) | (_mm_movemask_ps(*r) & fast & m);
+        uint32_t lf = kSpread4[s] * 2u | kSpread4[z] | kSpread4[u] * 5u | kSpread4[o] * 8u;
+        __m128 out = _mm_blendv_ps(*r, signs, lanesOf(z | u));
+        if (o)
+            out = _mm_blendv_ps(out, _mm_or_ps(signs, _mm_set1_ps(FLT_MAX)), lanesOf(o));
+        if (near80)
+        {
+            alignas(16) float rr[4], aa[4], bb[4], cc[4];
+            _mm_store_ps(rr, out);
+            _mm_store_ps(aa, *a);
+            _mm_store_ps(bb, *b);
+            _mm_store_ps(cc, *acc);
+            lf |= fmacExact80(kind, rr, aa, bb, cc, near80);
+            out = _mm_load_ps(rr);
+        }
+        *r = out;
         return lf;
     }
     VL_NOINLINE uint32_t stickySlow(const __m128 *a, const __m128 *b, const __m128 *p, int m, int fast)
     {
-        alignas(16) float aa[4], bb[4], pp[4];
-        _mm_store_ps(aa, *a);
-        _mm_store_ps(bb, *b);
-        _mm_store_ps(pp, *p);
-        return ((_mm_movemask_ps(*p) & fast & m) ? 0x2u : 0u) | productStickyExact(aa, bb, pp, m & ~fast);
+        // productStickyFlags of the slow lanes: a product of two floats is exact in double
+        const int todo = m & ~fast;
+        const Wide va = widen(*a), vb = widen(*b);
+        const __m128d lo = _mm_mul_pd(va.lo, vb.lo), hi = _mm_mul_pd(va.hi, vb.hi);
+        const __m128d signBit = _mm_set1_pd(-0.0), zero = _mm_setzero_pd(), fmin = _mm_set1_pd(FLT_MIN), fmax = _mm_set1_pd(FLT_MAX);
+        const __m128d alo = _mm_andnot_pd(signBit, lo), ahi = _mm_andnot_pd(signBit, hi);
+        const int s = (_mm_movemask_ps(narrowMask(lo, hi)) & todo) | (_mm_movemask_ps(*p) & fast & m);
+        const int z = _mm_movemask_ps(narrowMask(_mm_cmpeq_pd(alo, zero), _mm_cmpeq_pd(ahi, zero))) & todo;
+        const int u = _mm_movemask_ps(narrowMask(_mm_cmplt_pd(alo, fmin), _mm_cmplt_pd(ahi, fmin))) & todo & ~z;
+        const int o = _mm_movemask_ps(narrowMask(_mm_cmpgt_pd(alo, fmax), _mm_cmpgt_pd(ahi, fmax))) & todo;
+        return (s ? 0x2u : 0u) | (z ? 0x1u : 0u) | (u ? 0x5u : 0u) | (o ? 0x8u : 0u);
     }
     float eatan(float v) { return ps2VuEatan(v); }
     float esin(float v) { return ps2VuEsin(v); }
@@ -220,6 +318,7 @@ void VuLiftAccess::exportState(VU1Interpreter &vu, VuLiftCtx &x, uint64_t cycle,
         }
     }
     vu.m_efuResourceReady = x.efuRes;
+    vu.m_queuesUsed = true;
     vu.m_flagPipeline = {};
     vu.m_flagHead = 0u;
     vu.m_flagCount = x.flagCount;
@@ -544,7 +643,7 @@ struct VuLiftEngine
             }
         const struct { const char *n; uint64_t u, v; } scalars[] = {
             {"q", w(x.q), w(y.q)}, {"p", w(x.p), w(y.p)}, {"i", w(x.i), w(y.i)}, {"r", x.r, y.r}, {"pc", x.pc, y.pc},
-            {"mac", x.mac, y.mac}, {"clip", x.clip, y.clip}, {"status", x.status, y.status}, {"cycles", x.cycles, y.cycles},
+            {"mac", x.mac, y.mac}, {"clip", x.clip, y.clip}, {"status", a.m_unit == VU1Interpreter::Unit::VU1 && a.m_statusUnread ? y.status : x.status, y.status}, {"cycles", x.cycles, y.cycles},
             {"ebit", x.ebit, y.ebit}, {"stopD", x.stoppedByD, y.stoppedByD}, {"stopT", x.stoppedByT, y.stoppedByT},
             {"branchPending", x.branchPending, y.branchPending}, {"m_cycle", a.m_cycle, b.m_cycle},
             {"workingClip", a.m_workingClip, b.m_workingClip}, {"budget", a.m_lastRunHitBudget, b.m_lastRunHitBudget},

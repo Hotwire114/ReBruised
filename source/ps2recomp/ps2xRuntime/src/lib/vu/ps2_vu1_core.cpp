@@ -115,13 +115,20 @@ void VU1Interpreter::resetScheduler()
     commitReadyFlags(); // GOW-Port: las ya listas se habrían confirmado en su ciclo
     m_lastRunHitBudget = false; // GOW-Port
     m_nextCommitCycle = ~0ull;
-    m_flagPipeline = {};
     m_fdiv = {};
     m_efu = {};
-    m_storePipeline = {};
-    m_vfWritePipeline = {};
-    m_viWritePipeline = {};
-    m_accWritePipeline = {};
+    if (m_queuesUsed)
+    {
+        m_queuesUsed = false;
+        m_flagPipeline = {};
+        m_storePipeline = {};
+        m_vfWritePipeline = {};
+        m_viWritePipeline = {};
+        m_accWritePipeline = {};
+        m_vfLatestWrite = {};
+        m_viLatestWrite = {};
+        m_accLatestWrite = {};
+    }
     m_storePending = m_vfPending = m_viPending = m_accPending = 0u;
     m_flagHead = m_flagCount = 0u;
     m_xgkick.reset();
@@ -133,9 +140,6 @@ void VU1Interpreter::resetScheduler()
         m_native->arraysReadyBy = 0u;
         m_native->exitCycle = m_cycle;
     }
-    m_vfLatestWrite = {};
-    m_viLatestWrite = {};
-    m_accLatestWrite = {};
     m_nextWriteSequence = 0;
     m_efuResourceReady = 0;
     m_workingClip = m_state.clip;
@@ -687,6 +691,7 @@ VU1Interpreter::FlagPipelineEntry *VU1Interpreter::pushFlagEntry()
         commitReadyFlags();
     if (m_flagCount >= kMaxFlagEntries)
         return nullptr;
+    m_queuesUsed = true;
     FlagPipelineEntry &entry = m_flagPipeline[(m_flagHead + m_flagCount) % kMaxFlagEntries];
     ++m_flagCount;
     entry.mac = entry.status = entry.extraSticky = entry.clip = 0u;
@@ -783,6 +788,7 @@ void VU1Interpreter::queueStore(uint32_t address, const uint32_t words[4], uint8
             store.valid = true;
             store.readyCycle = m_cycle + 1u;
             m_nextCommitCycle = std::min(m_nextCommitCycle, store.readyCycle);
+            m_queuesUsed = true;
             m_storePending |= 1u << static_cast<uint32_t>(&store - m_storePipeline.data());
             store.address = address;
             store.laneMask = laneMask;
@@ -806,6 +812,7 @@ void VU1Interpreter::queueVfWrite(uint8_t reg, uint8_t laneMask,
             write.valid = true;
             write.readyCycle = m_cycle + latency;
             m_nextCommitCycle = std::min(m_nextCommitCycle, write.readyCycle);
+            m_queuesUsed = true;
             m_vfPending |= 1u << static_cast<uint32_t>(&write - m_vfWritePipeline.data());
             write.sequence = ++m_nextWriteSequence;
             write.reg = reg;
@@ -834,6 +841,7 @@ void VU1Interpreter::queueViWrite(uint8_t reg, int32_t value, uint32_t latency)
             write.valid = true;
             write.readyCycle = m_cycle + latency;
             m_nextCommitCycle = std::min(m_nextCommitCycle, write.readyCycle);
+            m_queuesUsed = true;
             m_viPending |= 1u << static_cast<uint32_t>(&write - m_viWritePipeline.data());
             write.sequence = ++m_nextWriteSequence;
             write.reg = reg;
@@ -857,6 +865,7 @@ void VU1Interpreter::queueAccWrite(uint8_t laneMask, const float value[4], uint3
             write.valid = true;
             write.readyCycle = m_cycle + latency;
             m_nextCommitCycle = std::min(m_nextCommitCycle, write.readyCycle);
+            m_queuesUsed = true;
             m_accPending |= 1u << static_cast<uint32_t>(&write - m_accWritePipeline.data());
             write.sequence = ++m_nextWriteSequence;
             write.laneMask = laneMask;
@@ -1059,6 +1068,21 @@ void VU1Interpreter::progressXgkick()
     ++m_xgkick.cycleCredit;
     while (m_xgkick.active && m_xgkick.cycleCredit >= 2u)
     {
+        // Inside a tag's data nothing is decided per quadword: copy all but its last one at once (the credit's worth,
+        // up to the end of VU memory). The tag's length was checked against the buffer.
+        if (m_xgkick.currentTagEnd > m_xgkick.copiedBytes + 16u && (m_activeVuDataSize & (m_activeVuDataSize - 1u)) == 0u)
+        {
+            const uint32_t from = (m_xgkick.sourceAddress + m_xgkick.copiedBytes) & (m_activeVuDataSize - 1u);
+            const uint32_t n = std::min({m_xgkick.cycleCredit / 2u, (m_xgkick.currentTagEnd - m_xgkick.copiedBytes) / 16u - 1u,
+                                         (m_activeVuDataSize - from) / 16u});
+            if (n > 1u)
+            {
+                std::memcpy(m_xgkick.packet.data() + m_xgkick.copiedBytes, m_activeVuData + from, n * 16u);
+                m_xgkick.copiedBytes += n * 16u;
+                m_xgkick.cycleCredit -= n * 2u;
+                continue;
+            }
+        }
         m_xgkick.cycleCredit -= 2u;
         if (m_xgkick.copiedBytes > XgkickPipeline::kBufferSize - 16u)
         {

@@ -60,6 +60,7 @@ private:
     void dispatch(const uint8_t *data, uint32_t sizeBytes);
     ProcessPacketFn m_processFn;
     std::vector<GifArbiterPacket> m_queue;
+    std::vector<std::vector<uint8_t>> m_spare; // sent packets' buffers, reused with their capacity
 
     static bool isImagePacket(const uint8_t *data, uint32_t sizeBytes);
     static uint8_t pathPriority(GifPathId id);

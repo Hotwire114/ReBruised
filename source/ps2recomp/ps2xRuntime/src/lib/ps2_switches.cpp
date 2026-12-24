@@ -30,6 +30,8 @@ namespace ps2_switches
                 return truthy(v);
             if (name == "widescreen")
                 return truthy(std::getenv("TEKKEN4_WIDESCREEN"));
+            if (name == "ws_menus") // Black & Bruised: settings.ini widescreen_menus
+                return truthy(std::getenv("PS2X_WS_MENUS"));
             return false;
         }
     }

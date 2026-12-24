@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "runtime/gs/gs_backend.h"
+#include "runtime/ps2_switches.h"
 
 struct GSDebugSnapshot
 {
@@ -255,11 +256,7 @@ private:
     WsTarget &wsTarget(uint32_t fbp);
     // Black & Bruised: with PS2X_WS_MENUS=1 a picture stays wide for 60 vblanks after its last wide draw: movies draw
     // every other vblank and loads pause drawing, which flipped the window between 16:9 and 4:3.
-    static uint64_t wsGrace()
-    {
-        static const uint64_t g = [] { const char *e = std::getenv("PS2X_WS_MENUS"); return (e && *e == '1') ? 60u : 1u; }();
-        return g;
-    }
+    static uint64_t wsGrace() { return PS2_SWITCH("ws_menus") ? 60u : 1u; }
     bool wsWide(const WsTarget &t) const { return t.gen3d != 0u && t.gen3d + wsGrace() >= m_wsGen; }
     void widescreenAdjust(GSPrimitiveBatch &batch);
     bool m_hasHostPresentationFrame = false;

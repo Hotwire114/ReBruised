@@ -212,6 +212,7 @@ static void bnbEndSession()
 #endif
 
 void bnbInstallButtonPrompts(); // button_prompts.cpp
+void bnbInstallPcMenu(const std::filesystem::path &settingsFile, const std::map<std::string, std::string> &values); // pc_menu.cpp
 
 // disc_setup.cpp: per-user data folder
 std::string bnbLocalAppData()
@@ -347,6 +348,7 @@ namespace
     std::filesystem::path loadSettings(const char *argv0)
     {
         std::vector<std::filesystem::path> candidates;
+        std::map<std::string, std::string> kv;
         if (const char *e = std::getenv("BNB_SETTINGS"); e && *e)
             candidates.emplace_back(e);
         candidates.push_back(std::filesystem::current_path() / "settings.ini");
@@ -364,10 +366,10 @@ namespace
         if (file.empty())
         {
             std::cerr << "[settings] no settings.ini (defaults)" << std::endl;
+            bnbInstallPcMenu(std::filesystem::current_path() / "settings.ini", kv);
             return std::filesystem::current_path();
         }
         std::ifstream in(file);
-        std::map<std::string, std::string> kv;
         for (std::string line; std::getline(in, line);)
         {
             line = line.substr(0, line.find('#'));
@@ -400,6 +402,7 @@ namespace
         setDefaultEnv("BNB_FPS_LOG", get("show_fps") == "1" || get("show_fps") == "on" ? "1" : "");
         setDefaultEnv("BNB_PROMPTS", get("launcher_glyphs"));
         setDefaultEnv("BNB_ISO", get("disc_image")); // the player's own disc image (launcher: GAME DISC) // controller glyphs in the game too (button_prompts.cpp)
+        bnbInstallPcMenu(std::filesystem::absolute(file, ec), kv);
         std::cerr << "[settings] " << file.string() << ":";
         for (const auto &[k, v] : kv)
             std::cerr << " " << k << "=" << v;
